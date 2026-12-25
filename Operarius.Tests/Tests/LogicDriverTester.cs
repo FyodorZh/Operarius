@@ -1,6 +1,6 @@
 namespace Operarius.Tests
 {
-    public abstract class PeriodicLikeTester<TStartTickStop, TDriverCtl>
+    public abstract class LogicDriverTester<TStartTickStop, TDriverCtl>
         where TDriverCtl : class, ILogicDriverCtl
         where TStartTickStop : PeriodicLikeTestLogic<TDriverCtl>, new()
     {

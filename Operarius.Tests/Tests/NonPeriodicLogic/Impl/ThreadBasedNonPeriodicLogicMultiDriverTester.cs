@@ -1,6 +1,6 @@
 namespace Operarius.Tests
 {
-    public class NonPeriodicTester_ThreadBasedNonPeriodicLogicMultiDriver : PeriodicLikeTester<NonPeriodicTestLogic, INonPeriodicLogicDriverCtl>
+    public class ThreadBasedNonPeriodicLogicMultiDriverTester : NonPeriodicLogicDriverTester
     {
         protected override ILogicDriver<INonPeriodicLogicDriverCtl> GetDriver()
         {
