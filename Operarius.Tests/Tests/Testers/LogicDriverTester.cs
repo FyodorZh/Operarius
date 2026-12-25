@@ -234,6 +234,42 @@ namespace Operarius.Tests
             });
         }
 
+        protected async Task TickCrashIsIsolatedScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var normalLogic = new TStartTickStop { TicksCount = 5 };
+                var crashingLogic = new TStartTickStop { TicksCount = 5, CrashOnTick = true };
+                Task normalStopped = observer.WaitForLogicStopped(normalLogic);
+                Task crashingStopped = observer.WaitForLogicStopped(crashingLogic);
+
+                Assert.That(driver.Start(normalLogic), Is.EqualTo(LogicStartResult.Success));
+                Assert.That(driver.Start(crashingLogic), Is.EqualTo(LogicStartResult.Success));
+
+                await Task.WhenAll(normalStopped, crashingStopped).WaitAsync(WaitForStopTimeout);
+
+                Assert.That(crashingLogic.StartInvoked, Is.True);
+                Assert.That(crashingLogic.TickInvoked, Is.EqualTo(1));
+                Assert.That(crashingLogic.StopInvoked, Is.True);
+                AssertLogicCompleted(normalLogic);
+                Assert.That(observer.Errors, Has.Count.EqualTo(1));
+                Assert.That(observer.GetStopCount(normalLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(crashingLogic), Is.EqualTo(1));
+
+                var thirdLogic = new TStartTickStop { TicksCount = 2 };
+                Task thirdStopped = observer.WaitForLogicStopped(thirdLogic);
+
+                Assert.That(driver.Start(thirdLogic), Is.EqualTo(LogicStartResult.Success));
+                await thirdStopped.WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(thirdLogic);
+                Assert.That(observer.GetStopCount(thirdLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Has.Count.EqualTo(1));
+            });
+        }
+
         private static void AssertLogicCompleted(PeriodicLikeTestLogic<TDriverCtl> logic)
         {
             Assert.That(logic.StartInvoked, Is.True);

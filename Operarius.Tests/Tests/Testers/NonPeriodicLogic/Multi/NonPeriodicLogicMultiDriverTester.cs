@@ -19,5 +19,11 @@ namespace Operarius.Tests
         {
             return StartNewLogicAfterAllLogicsStopScenario();
         }
+
+        [Test]
+        public Task TickCrashIsIsolated()
+        {
+            return TickCrashIsIsolatedScenario();
+        }
     }
 }
