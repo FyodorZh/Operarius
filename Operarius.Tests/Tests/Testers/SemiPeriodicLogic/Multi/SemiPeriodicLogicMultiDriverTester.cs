@@ -25,5 +25,11 @@ namespace Operarius.Tests
         {
             return TickCrashIsIsolatedScenario();
         }
+
+        [Test]
+        public Task StopCrashIsIsolated()
+        {
+            return StopCrashIsIsolatedScenario();
+        }
     }
 }
