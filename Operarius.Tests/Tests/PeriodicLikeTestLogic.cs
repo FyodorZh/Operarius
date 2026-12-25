@@ -54,6 +54,13 @@ namespace Operarius.Tests
     
     public class PeriodicTestLogic : PeriodicLikeTestLogic<IPeriodicLogicDriverCtl>, IPeriodicLogic
     {
+        public TimeSpan? ObservedPeriod { get; private set; }
+
+        public override bool LogicStarted(IPeriodicLogicDriverCtl driver)
+        {
+            ObservedPeriod = driver.Period;
+            return base.LogicStarted(driver);
+        }
     }
     
     public class SemiPeriodicTestLogic : PeriodicLikeTestLogic<ISemiPeriodicLogicDriverCtl>, ISemiPeriodicLogic

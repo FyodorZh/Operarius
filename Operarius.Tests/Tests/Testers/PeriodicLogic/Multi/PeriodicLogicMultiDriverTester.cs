@@ -43,5 +43,12 @@ namespace Operarius.Tests
         {
             return FinishStopsAllActiveLogicsScenario();
         }
+
+        [Test]
+        public void RejectsNonPositivePeriod()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new PeriodicMultiLogicDriver(TimeSpan.Zero));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new PeriodicMultiLogicDriver(TimeSpan.FromMilliseconds(-1)));
+        }
     }
 }
