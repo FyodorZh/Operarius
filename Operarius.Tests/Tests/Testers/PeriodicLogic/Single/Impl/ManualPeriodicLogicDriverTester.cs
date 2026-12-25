@@ -17,6 +17,34 @@ namespace Operarius.Tests
                 WaitForStopTimeout));
         }
 
+        [Test]
+        public void NegativePeriod_ThrowsOnConstruction()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new ManualPeriodicLogicDriver(TimeSpan.FromMilliseconds(-1)));
+        }
+
+        [Test]
+        public void ZeroPeriod_TicksOnEveryCall()
+        {
+            var driver = new ManualPeriodicLogicDriver(TimeSpan.Zero);
+            var logic = new PeriodicTestLogic { TicksCount = 3 };
+            var errors = new List<Exception>();
+            driver.ErrorStream += errors.Add;
+
+            Assert.That(driver.Start(logic), Is.EqualTo(LogicStartResult.Success));
+            DateTime now = DateTime.MinValue;
+            Assert.That(driver.Tick(now), Is.True);
+            Assert.That(logic.TickInvoked, Is.EqualTo(1));
+            Assert.That(driver.Tick(now), Is.True);
+            Assert.That(logic.TickInvoked, Is.EqualTo(2));
+            Assert.That(driver.Tick(now), Is.False);
+            Assert.That(logic.TickInvoked, Is.EqualTo(3));
+            Assert.That(logic.StopInvoked, Is.True);
+            Assert.That(driver.IsRunning, Is.False);
+            Assert.That(errors, Is.Empty);
+        }
+
         protected override ILogicDriverWrapper<IPeriodicLogicDriverCtl> CreateWrapper()
         {
             return new DriverWrapper();
