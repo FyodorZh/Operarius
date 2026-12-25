@@ -306,6 +306,51 @@ namespace Operarius.Tests
             });
         }
 
+        protected async Task FailedStartIsIsolatedScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var normalLogic = new TStartTickStop { TicksCount = 5 };
+                var errorStartLogic = new TStartTickStop { ErrorOnStart = true };
+                var crashStartLogic = new TStartTickStop { CrashOnStart = true };
+                Task normalStopped = observer.WaitForLogicStopped(normalLogic);
+                Task errorStartStopped = observer.WaitForLogicStopped(errorStartLogic);
+                Task crashStartStopped = observer.WaitForLogicStopped(crashStartLogic);
+
+                Assert.That(driver.Start(normalLogic), Is.EqualTo(LogicStartResult.Success));
+                Assert.That(driver.Start(errorStartLogic), Is.EqualTo(LogicStartResult.FailedToStart));
+                Assert.That(driver.Start(crashStartLogic), Is.EqualTo(LogicStartResult.FailedToStart));
+                Assert.That(errorStartStopped.IsCompleted, Is.True);
+                Assert.That(crashStartStopped.IsCompleted, Is.True);
+
+                await normalStopped.WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(normalLogic);
+                Assert.That(errorStartLogic.StartInvoked, Is.True);
+                Assert.That(errorStartLogic.StopInvoked, Is.True);
+                Assert.That(errorStartLogic.TickInvoked, Is.EqualTo(0));
+                Assert.That(crashStartLogic.StartInvoked, Is.True);
+                Assert.That(crashStartLogic.StopInvoked, Is.True);
+                Assert.That(crashStartLogic.TickInvoked, Is.EqualTo(0));
+                Assert.That(observer.Errors, Has.Count.EqualTo(1));
+                Assert.That(observer.GetStopCount(normalLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(errorStartLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(crashStartLogic), Is.EqualTo(1));
+
+                var thirdLogic = new TStartTickStop { TicksCount = 2 };
+                Task thirdStopped = observer.WaitForLogicStopped(thirdLogic);
+
+                Assert.That(driver.Start(thirdLogic), Is.EqualTo(LogicStartResult.Success));
+                await thirdStopped.WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(thirdLogic);
+                Assert.That(observer.GetStopCount(thirdLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Has.Count.EqualTo(1));
+            });
+        }
+
         private static void AssertLogicCompleted(PeriodicLikeTestLogic<TDriverCtl> logic)
         {
             Assert.That(logic.StartInvoked, Is.True);
