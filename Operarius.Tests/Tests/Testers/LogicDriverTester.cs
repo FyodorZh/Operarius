@@ -4,7 +4,9 @@ namespace Operarius.Tests
         where TDriverCtl : class, ILogicDriverCtl
         where TStartTickStop : PeriodicLikeTestLogic<TDriverCtl>, new()
     {
-        protected abstract ILogicDriver<TDriverCtl> GetDriver();
+        private static readonly TimeSpan WaitForStopTimeout = TimeSpan.FromSeconds(10);
+
+        protected abstract ILogicDriverWrapper<TDriverCtl> CreateWrapper();
         
         [Test]
         public Task RunOk()
@@ -50,16 +52,23 @@ namespace Operarius.Tests
 
         private async Task DoTest(Func<TStartTickStop> logicFactory)
         {
-            var driver = GetDriver();
-            if (driver is not ManualPeriodicLogicDriver && driver is not ManualSemiPeriodicLogicDriver)
+            var wrapper = CreateWrapper();
+            await wrapper.WaitForStart();
+            try
             {
-                driver = new SingleJobLogicDriver<TDriverCtl>(driver);
+                await DoTest(logicFactory(), wrapper);
             }
-            await DoTest(logicFactory(), driver);
+            finally
+            {
+                await wrapper.WaitForFinish();
+            }
         }
 
-        private async Task DoTest(PeriodicLikeTestLogic<TDriverCtl> logic, ILogicDriver<TDriverCtl> driver)
+        private async Task DoTest(
+            PeriodicLikeTestLogic<TDriverCtl> logic,
+            ILogicDriverWrapper<TDriverCtl> wrapper)
         {
+            var driver = wrapper.Driver;
             List<Exception> exceptions = new List<Exception>();
             
             driver.ErrorStream += ex => exceptions.Add(ex);
@@ -87,34 +96,15 @@ namespace Operarius.Tests
                     Assert.That(logic.TickInvoked, Is.EqualTo(0));
                     Assert.That(logic.StopInvoked, Is.EqualTo(true));
                 }
-                
-                switch (driver)
-                {
-                    case ManualPeriodicLogicDriver:
-                    case ManualSemiPeriodicLogicDriver:
-                        break;
-                    default:
-                        await driver.WaitForFinish();
-                        break;
-                }
+
+                await FinishDriver(wrapper, logic);
                 return;
             }
 
             Assert.That(startResult, Is.EqualTo(LogicStartResult.Success));
             
-            switch (driver)
-            {
-                case ManualPeriodicLogicDriver manualPeriodicDriver:
-                    await Drive(manualPeriodicDriver, TimeSpan.FromSeconds(1));
-                    break;
-                case ManualSemiPeriodicLogicDriver manualSemiPeriodicDriver:
-                    await Drive(manualSemiPeriodicDriver, TimeSpan.FromSeconds(1));
-                    break;
-                default:
-                    await tcs.Task;
-                    await driver.WaitForFinish();
-                    break;
-            }
+            await tcs.Task.WaitAsync(WaitForStopTimeout);
+            await FinishDriver(wrapper, logic);
             
             Assert.That(logic.StopInvoked, Is.EqualTo(true));
             
@@ -140,24 +130,13 @@ namespace Operarius.Tests
             }
         }
 
-        private static async Task Drive<T>(PeriodicLikeLogicManualDriver<T> driver, TimeSpan timeOut)
-            where T : class, ILogicDriverCtl
+        private static async Task FinishDriver(
+            ILogicDriverWrapper<TDriverCtl> wrapper,
+            PeriodicLikeTestLogic<TDriverCtl> logic)
         {
-            DateTime startTime = DateTime.UtcNow;
-            while (true)
-            {
-                if (DateTime.UtcNow - startTime > timeOut)
-                {
-                    Assert.Fail("Test timed out");
-                    return;
-                }
-
-                if (!driver.Tick(DateTime.UtcNow))
-                {
-                    return;
-                }
-                await Task.Delay(1);
-            }
+            int tickInvoked = logic.TickInvoked;
+            await wrapper.WaitForFinish();
+            Assert.That(logic.TickInvoked, Is.EqualTo(tickInvoked));
         }
     }
 }
