@@ -6,6 +6,7 @@ namespace Operarius.Tests
         private readonly object _lock = new();
         private readonly List<StopTracker> _stopTrackers = new();
         private readonly List<Exception> _errors = new();
+        private int _totalStopCount;
 
         public LogicDriverTestObserver(ILogicDriver<TLogicDriverCtl> driver)
         {
@@ -20,6 +21,17 @@ namespace Operarius.Tests
                 lock (_lock)
                 {
                     return _errors.ToArray();
+                }
+            }
+        }
+
+        public int TotalStopCount
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _totalStopCount;
                 }
             }
         }
@@ -51,6 +63,7 @@ namespace Operarius.Tests
         {
             lock (_lock)
             {
+                _totalStopCount++;
                 var tracker = GetOrCreateTracker(logic);
                 tracker.Count++;
                 tracker.Stopped.TrySetResult(true);

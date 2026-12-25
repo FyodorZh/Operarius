@@ -58,14 +58,14 @@ namespace Operarius.Tests
         protected async Task RunWithWrapper(Func<ILogicDriverWrapper<TDriverCtl>, Task> body)
         {
             var wrapper = CreateWrapper();
-            await wrapper.WaitForStart();
+            await wrapper.WaitForStart().WaitAsync(WaitForStopTimeout);
             try
             {
                 await body(wrapper);
             }
             finally
             {
-                await wrapper.WaitForFinish();
+                await wrapper.WaitForFinish().WaitAsync(WaitForStopTimeout);
             }
         }
 
@@ -74,12 +74,8 @@ namespace Operarius.Tests
             ILogicDriverWrapper<TDriverCtl> wrapper)
         {
             var driver = wrapper.Driver;
-            List<Exception> exceptions = new List<Exception>();
-            
-            driver.ErrorStream += ex => exceptions.Add(ex);
-            
-            TaskCompletionSource tcs = new TaskCompletionSource();
-            driver.LogicStopped += l => tcs.SetResult();
+            var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+            Task logicStopped = observer.WaitForLogicStopped(logic);
 
             var startResult = driver.Start(logic);
 
@@ -88,7 +84,7 @@ namespace Operarius.Tests
                 if (logic.ErrorOnStart)
                 {
                     Assert.That(startResult, Is.EqualTo(LogicStartResult.FailedToStart));
-                    Assert.That(exceptions.Count, Is.EqualTo(0));
+                    Assert.That(observer.Errors, Is.Empty);
                     Assert.That(logic.StartInvoked, Is.EqualTo(true));
                     Assert.That(logic.TickInvoked, Is.EqualTo(0));
                     Assert.That(logic.StopInvoked, Is.EqualTo(true));
@@ -96,41 +92,45 @@ namespace Operarius.Tests
                 else if (logic.CrashOnStart)
                 {
                     Assert.That(startResult, Is.EqualTo(LogicStartResult.FailedToStart));
-                    Assert.That(exceptions.Count, Is.EqualTo(logic.CrashOnStop ? 2 : 1));
+                    Assert.That(observer.Errors, Has.Count.EqualTo(logic.CrashOnStop ? 2 : 1));
                     Assert.That(logic.StartInvoked, Is.EqualTo(true));
                     Assert.That(logic.TickInvoked, Is.EqualTo(0));
                     Assert.That(logic.StopInvoked, Is.EqualTo(true));
                 }
 
                 await FinishDriver(wrapper, logic);
+                Assert.That(observer.GetStopCount(logic), Is.EqualTo(1));
+                Assert.That(observer.TotalStopCount, Is.EqualTo(1));
                 return;
             }
 
             Assert.That(startResult, Is.EqualTo(LogicStartResult.Success));
             
-            await tcs.Task.WaitAsync(WaitForStopTimeout);
+            await logicStopped.WaitAsync(WaitForStopTimeout);
             await FinishDriver(wrapper, logic);
             
             Assert.That(logic.StopInvoked, Is.EqualTo(true));
+            Assert.That(observer.GetStopCount(logic), Is.EqualTo(1));
+            Assert.That(observer.TotalStopCount, Is.EqualTo(1));
             
             if (logic.CrashOnTick && logic.CrashOnStop)
             {
-                Assert.That(exceptions.Count, Is.EqualTo(2));
+                Assert.That(observer.Errors, Has.Count.EqualTo(2));
                 Assert.That(logic.TickInvoked, Is.EqualTo(1));
             }
             else if (logic.CrashOnTick)
             {
-                Assert.That(exceptions.Count, Is.EqualTo(1));
+                Assert.That(observer.Errors, Has.Count.EqualTo(1));
                 Assert.That(logic.TickInvoked, Is.EqualTo(1));
             }
             else if (logic.CrashOnStop)
             {
-                Assert.That(exceptions.Count, Is.EqualTo(1));
+                Assert.That(observer.Errors, Has.Count.EqualTo(1));
                 Assert.That(logic.TickInvoked, Is.EqualTo(logic.TicksCount));
             }
             else
             {
-                Assert.That(exceptions.Count, Is.EqualTo(0));
+                Assert.That(observer.Errors, Is.Empty);
                 Assert.That(logic.TickInvoked, Is.EqualTo(logic.TicksCount));
             }
         }
@@ -140,7 +140,7 @@ namespace Operarius.Tests
             PeriodicLikeTestLogic<TDriverCtl> logic)
         {
             int tickInvoked = logic.TickInvoked;
-            await wrapper.WaitForFinish();
+            await wrapper.WaitForFinish().WaitAsync(WaitForStopTimeout);
             Assert.That(logic.TickInvoked, Is.EqualTo(tickInvoked));
         }
 
