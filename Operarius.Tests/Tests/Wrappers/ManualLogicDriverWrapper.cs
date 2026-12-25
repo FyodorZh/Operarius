@@ -9,7 +9,6 @@ namespace Operarius.Tests
         private Task? _pumpTask;
         private Task? _finishTask;
         private volatile bool _logicStarted;
-        private bool _stoppedByTick;
 
         protected ManualLogicDriverWrapper(PeriodicLikeLogicManualDriver<TLogicDriverCtl> driver)
         {
@@ -44,7 +43,6 @@ namespace Operarius.Tests
                 {
                     if (_logicStarted && !_coreDriver.Tick(DateTime.UtcNow))
                     {
-                        _stoppedByTick = true;
                         return;
                     }
 
@@ -64,10 +62,13 @@ namespace Operarius.Tests
                 await _pumpTask;
             }
 
-            if (!_stoppedByTick && _coreDriver.IsRunning)
+            if (_coreDriver.IsRunning)
             {
                 _coreDriver.StopNow();
             }
+
+            Assert.That(_coreDriver.IsRunning, Is.False);
+            Assert.That(_coreDriver.Tick(_coreDriver.CurrentTime + TimeSpan.FromHours(1)), Is.False);
 
             _pumpCts?.Dispose();
         }
