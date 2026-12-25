@@ -35,8 +35,8 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <PackageReference Include="Actuarius.Collections" Version="0.1.5-dev.0" />
-      <PackageReference Include="Actuarius.Concurrent" Version="0.1.11-dev.0" />
+      <PackageReference Include="Actuarius.Collections" Version="0.2.0-dev.0" />
+      <PackageReference Include="Actuarius.Concurrent" Version="0.2.0-dev.0" />
     </ItemGroup>
 
 </Project>

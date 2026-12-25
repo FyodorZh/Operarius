@@ -18,7 +18,7 @@ namespace Operarius
         private readonly Action<Exception> _reportError;
         
         private readonly ConcurrentUnorderedCollectionValve<TManualLogicDriver> _driversToAdd;
-        private readonly PriorityQueue<DateTime, TManualLogicDriver> _drivers = new();
+        private readonly PriorityQueue<DateTime, TManualLogicDriver> _drivers;
         private readonly List<TManualLogicDriver> _processedDrivers = new();
 
         private readonly TaskCompletionSource<int> _waitForFinishTcs = new();
@@ -37,7 +37,9 @@ namespace Operarius
             _reportLogicStopped = ReportLogicStopped;
             _reportError = ReportError;
             _driversToAdd = new(new SystemConcurrentUnorderedCollection<TManualLogicDriver>(), 
-                d => d.StopNow());
+                d => d.StopNow(),
+                _reportError);
+            _drivers = new PriorityQueue<DateTime, TManualLogicDriver>(_reportError);
         }
         
         public LogicStartResult Start(ILogic<TLogicDriverCtl> logic)

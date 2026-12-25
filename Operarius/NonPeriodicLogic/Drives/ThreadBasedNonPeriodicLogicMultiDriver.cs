@@ -39,14 +39,14 @@ namespace Operarius
             _resetEvent = new AutoResetEvent(false);
             thread.Start();
             
+            _errorReport = ReportError;
+            _logicStoppedReport = ReportLogicStopped;
+            
             _logicsToAdd = new ConcurrentUnorderedCollectionValve<NonPeriodicLogicDriverCtl>(
                 new SystemConcurrentUnorderedCollection<NonPeriodicLogicDriverCtl>(), d =>
                 {
                     d.StopRightNow();
-                });
-
-            _errorReport = ReportError;
-            _logicStoppedReport = ReportLogicStopped;
+                }, _errorReport);
         }
         
         private void Work()
