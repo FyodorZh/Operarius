@@ -1,6 +1,6 @@
 namespace Operarius.Tests
 {
-    public class ThreadBasedNonPeriodicLogicMultiDriverTester : NonPeriodicLogicDriverTester
+    public class ThreadBasedNonPeriodicLogicMultiDriverTester : NonPeriodicLogicMultiDriverTester
     {
         protected override ILogicDriverWrapper<INonPeriodicLogicDriverCtl> CreateWrapper()
         {

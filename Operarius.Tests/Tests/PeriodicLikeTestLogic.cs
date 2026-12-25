@@ -3,7 +3,7 @@ namespace Operarius.Tests
     public class PeriodicLikeTestLogic<TLogicDriverCtl> : ILogic<TLogicDriverCtl>
         where TLogicDriverCtl : ILogicDriverCtl
     {
-        public readonly int TicksCount = 10;
+        public int TicksCount { get; init; } = 10;
         public bool ErrorOnStart = false;
         public bool CrashOnStart = false;
         public bool CrashOnTick = false;
@@ -57,10 +57,12 @@ namespace Operarius.Tests
     
     public class SemiPeriodicTestLogic : PeriodicLikeTestLogic<ISemiPeriodicLogicDriverCtl>, ISemiPeriodicLogic
     {
+        public TimeSpan TickDelay { get; init; } = TimeSpan.FromMilliseconds(13);
+
         TimeSpan ISemiPeriodicLogic.LogicTick(ISemiPeriodicLogicDriverCtl driver)
         {
             LogicTick(driver);
-            return TimeSpan.FromMilliseconds(13);
+            return TickDelay;
         }
     }
     

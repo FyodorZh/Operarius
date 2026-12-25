@@ -1,6 +1,6 @@
 namespace Operarius.Tests
 {
-    public class ThreadBasedSemiPeriodicMultiLogicDriverTester : SemiPeriodicLogicDriverTester
+    public class ThreadBasedSemiPeriodicMultiLogicDriverTester : SemiPeriodicLogicMultiDriverTester
     {
         protected override ILogicDriverWrapper<ISemiPeriodicLogicDriverCtl> CreateWrapper()
         {

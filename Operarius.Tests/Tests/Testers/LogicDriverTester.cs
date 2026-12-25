@@ -4,7 +4,7 @@ namespace Operarius.Tests
         where TDriverCtl : class, ILogicDriverCtl
         where TStartTickStop : PeriodicLikeTestLogic<TDriverCtl>, new()
     {
-        private static readonly TimeSpan WaitForStopTimeout = TimeSpan.FromSeconds(10);
+        protected static readonly TimeSpan WaitForStopTimeout = TimeSpan.FromSeconds(10);
 
         protected abstract ILogicDriverWrapper<TDriverCtl> CreateWrapper();
         
@@ -50,13 +50,18 @@ namespace Operarius.Tests
             return DoTest(() => new TStartTickStop() { CrashOnTick = true, CrashOnStop = true});
         }
 
-        private async Task DoTest(Func<TStartTickStop> logicFactory)
+        private Task DoTest(Func<TStartTickStop> logicFactory)
+        {
+            return RunWithWrapper(wrapper => DoTest(logicFactory(), wrapper));
+        }
+
+        protected async Task RunWithWrapper(Func<ILogicDriverWrapper<TDriverCtl>, Task> body)
         {
             var wrapper = CreateWrapper();
             await wrapper.WaitForStart();
             try
             {
-                await DoTest(logicFactory(), wrapper);
+                await body(wrapper);
             }
             finally
             {
