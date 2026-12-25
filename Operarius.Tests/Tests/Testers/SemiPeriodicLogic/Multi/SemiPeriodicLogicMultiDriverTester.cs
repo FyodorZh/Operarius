@@ -37,5 +37,11 @@ namespace Operarius.Tests
         {
             return FailedStartIsIsolatedScenario();
         }
+
+        [Test]
+        public Task FinishStopsAllActiveLogicsAndDeactivatesDriver()
+        {
+            return FinishStopsAllActiveLogicsScenario();
+        }
     }
 }

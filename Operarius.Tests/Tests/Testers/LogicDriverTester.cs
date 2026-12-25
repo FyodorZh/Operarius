@@ -351,6 +351,56 @@ namespace Operarius.Tests
             });
         }
 
+        protected async Task FinishStopsAllActiveLogicsScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var firstLogic = new TStartTickStop { TicksCount = 1000 };
+                var secondLogic = new TStartTickStop { TicksCount = 1000 };
+                Task firstStopped = observer.WaitForLogicStopped(firstLogic);
+                Task secondStopped = observer.WaitForLogicStopped(secondLogic);
+
+                Assert.That(driver.Start(firstLogic), Is.EqualTo(LogicStartResult.Success));
+                Assert.That(driver.Start(secondLogic), Is.EqualTo(LogicStartResult.Success));
+
+                await WaitUntilAsync(
+                    () => firstLogic.TickInvoked > 0 && secondLogic.TickInvoked > 0,
+                    WaitForStopTimeout);
+
+                await wrapper.WaitForFinish().WaitAsync(WaitForStopTimeout);
+                await Task.WhenAll(firstStopped, secondStopped).WaitAsync(WaitForStopTimeout);
+
+                Assert.That(firstLogic.StartInvoked, Is.True);
+                Assert.That(firstLogic.StopInvoked, Is.True);
+                Assert.That(firstLogic.TickInvoked, Is.LessThan(firstLogic.TicksCount));
+                Assert.That(secondLogic.StartInvoked, Is.True);
+                Assert.That(secondLogic.StopInvoked, Is.True);
+                Assert.That(secondLogic.TickInvoked, Is.LessThan(secondLogic.TicksCount));
+                Assert.That(observer.GetStopCount(firstLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(secondLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Is.Empty);
+
+                Assert.That(
+                    driver.Start(new TStartTickStop { TicksCount = 1 }),
+                    Is.EqualTo(LogicStartResult.DriverIsNotActive));
+            });
+        }
+
+        protected static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+        {
+            DateTime deadline = DateTime.UtcNow + timeout;
+            while (!condition())
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail("Condition was not met within the timeout.");
+                }
+                await Task.Delay(1);
+            }
+        }
+
         private static void AssertLogicCompleted(PeriodicLikeTestLogic<TDriverCtl> logic)
         {
             Assert.That(logic.StartInvoked, Is.True);
