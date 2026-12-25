@@ -83,6 +83,41 @@ namespace Operarius.Tests
             });
         }
 
+        [Test]
+        public Task ConcurrentStartsAreAccepted()
+        {
+            return RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<INonPeriodicLogicDriverCtl>(driver);
+                NonPeriodicTestLogic[] logics = Enumerable.Range(0, 5)
+                    .Select(_ => new NonPeriodicTestLogic { TicksCount = 2 })
+                    .ToArray();
+                Task[] stopped = logics.Select(logic => observer.WaitForLogicStopped(logic)).ToArray();
+
+                LogicStartResult[] results = await Task.WhenAll(
+                    logics.Select(logic => Task.Run(() => driver.Start(logic))));
+
+                Assert.That(results, Is.All.EqualTo(LogicStartResult.Success));
+                await Task.WhenAll(stopped).WaitAsync(WaitForStopTimeout);
+
+                foreach (var logic in logics)
+                {
+                    Assert.That(logic.StartInvoked, Is.True);
+                    Assert.That(logic.StopInvoked, Is.True);
+                    Assert.That(logic.TickInvoked, Is.EqualTo(logic.TicksCount));
+                    Assert.That(observer.GetStopCount(logic), Is.EqualTo(1));
+                }
+                Assert.That(observer.Errors, Is.Empty);
+
+                await wrapper.WaitForFinish().WaitAsync(WaitForStopTimeout);
+
+                Assert.That(
+                    driver.Start(new NonPeriodicTestLogic()),
+                    Is.EqualTo(LogicStartResult.DriverIsNotActive));
+            });
+        }
+
         private sealed class InertNonPeriodicTestLogic : INonPeriodicLogic
         {
             public bool StartInvoked;
