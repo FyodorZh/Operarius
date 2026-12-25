@@ -401,6 +401,31 @@ namespace Operarius.Tests
             }
         }
 
+        protected async Task RestartAfterStopScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var firstLogic = new TStartTickStop { TicksCount = 2 };
+                Task firstStopped = observer.WaitForLogicStopped(firstLogic);
+
+                Assert.That(driver.Start(firstLogic), Is.EqualTo(LogicStartResult.Success));
+                await firstStopped.WaitAsync(WaitForStopTimeout);
+                AssertLogicCompleted(firstLogic);
+                Assert.That(observer.GetStopCount(firstLogic), Is.EqualTo(1));
+
+                var secondLogic = new TStartTickStop { TicksCount = 2 };
+                Task secondStopped = observer.WaitForLogicStopped(secondLogic);
+
+                Assert.That(driver.Start(secondLogic), Is.EqualTo(LogicStartResult.Success));
+                await secondStopped.WaitAsync(WaitForStopTimeout);
+                AssertLogicCompleted(secondLogic);
+                Assert.That(observer.GetStopCount(secondLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Is.Empty);
+            });
+        }
+
         private static void AssertLogicCompleted(PeriodicLikeTestLogic<TDriverCtl> logic)
         {
             Assert.That(logic.StartInvoked, Is.True);

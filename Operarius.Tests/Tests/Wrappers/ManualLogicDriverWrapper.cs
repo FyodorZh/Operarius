@@ -5,10 +5,11 @@ namespace Operarius.Tests
     {
         private readonly PeriodicLikeLogicManualDriver<TLogicDriverCtl> _coreDriver;
         private readonly DriverFacade _driver;
+        private readonly object _driverLock = new();
         private CancellationTokenSource? _pumpCts;
         private Task? _pumpTask;
         private Task? _finishTask;
-        private volatile bool _logicStarted;
+        private volatile bool _allowTicks;
 
         protected ManualLogicDriverWrapper(PeriodicLikeLogicManualDriver<TLogicDriverCtl> driver)
         {
@@ -35,15 +36,30 @@ namespace Operarius.Tests
             return _finishTask ??= FinishAsync();
         }
 
+        public void StopNow()
+        {
+            lock (_driverLock)
+            {
+                _allowTicks = false;
+                if (_coreDriver.IsRunning)
+                {
+                    _coreDriver.StopNow();
+                }
+            }
+        }
+
         private async Task PumpAsync(CancellationToken cancellationToken)
         {
             try
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    if (_logicStarted && !_coreDriver.Tick(DateTime.UtcNow))
+                    lock (_driverLock)
                     {
-                        return;
+                        if (_allowTicks && !_coreDriver.Tick(DateTime.UtcNow))
+                        {
+                            _allowTicks = false;
+                        }
                     }
 
                     await Task.Delay(1, cancellationToken);
@@ -62,9 +78,13 @@ namespace Operarius.Tests
                 await _pumpTask;
             }
 
-            if (_coreDriver.IsRunning)
+            lock (_driverLock)
             {
-                _coreDriver.StopNow();
+                _allowTicks = false;
+                if (_coreDriver.IsRunning)
+                {
+                    _coreDriver.StopNow();
+                }
             }
 
             Assert.That(_coreDriver.IsRunning, Is.False);
@@ -96,12 +116,15 @@ namespace Operarius.Tests
 
             public LogicStartResult Start(ILogic<TLogicDriverCtl> logic)
             {
-                var result = _owner._coreDriver.Start(logic);
-                if (result == LogicStartResult.Success)
+                lock (_owner._driverLock)
                 {
-                    _owner._logicStarted = true;
+                    var result = _owner._coreDriver.Start(logic);
+                    if (result == LogicStartResult.Success)
+                    {
+                        _owner._allowTicks = true;
+                    }
+                    return result;
                 }
-                return result;
             }
 
             public Task Finish()
