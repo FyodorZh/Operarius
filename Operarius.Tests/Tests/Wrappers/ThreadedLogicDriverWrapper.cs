@@ -4,16 +4,12 @@ namespace Operarius.Tests
         where TLogicDriverCtl : class, ILogicDriverCtl
     {
         private readonly Func<ILogicDriver<TLogicDriverCtl>> _driverFactory;
-        private readonly bool _wrapInSingleJob;
         private ILogicDriver<TLogicDriverCtl>? _driver;
         private Task? _finishTask;
 
-        protected ThreadedLogicDriverWrapper(
-            Func<ILogicDriver<TLogicDriverCtl>> driverFactory,
-            bool wrapInSingleJob = true)
+        protected ThreadedLogicDriverWrapper(Func<ILogicDriver<TLogicDriverCtl>> driverFactory)
         {
             _driverFactory = driverFactory;
-            _wrapInSingleJob = wrapInSingleJob;
         }
 
         public ILogicDriver<TLogicDriverCtl> Driver =>
@@ -23,10 +19,7 @@ namespace Operarius.Tests
         {
             if (_driver == null)
             {
-                var coreDriver = _driverFactory();
-                _driver = _wrapInSingleJob
-                    ? new SingleJobLogicDriver<TLogicDriverCtl>(coreDriver)
-                    : coreDriver;
+                _driver = _driverFactory();
             }
             return Task.CompletedTask;
         }
