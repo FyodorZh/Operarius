@@ -2,5 +2,22 @@ namespace Operarius.Tests
 {
     public abstract class SemiPeriodicLogicMultiDriverTester : SemiPeriodicLogicDriverTester
     {
+        [Test]
+        public Task RunTwoLogicsConcurrently()
+        {
+            return RunTwoLogicsConcurrentlyScenario();
+        }
+
+        [Test]
+        public Task OneLogicStopsWhileAnotherContinues()
+        {
+            return OneLogicStopsWhileAnotherContinuesScenario();
+        }
+
+        [Test]
+        public Task CanStartNewLogicAfterAllLogicsStop()
+        {
+            return StartNewLogicAfterAllLogicsStopScenario();
+        }
     }
 }

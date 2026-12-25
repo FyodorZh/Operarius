@@ -143,5 +143,102 @@ namespace Operarius.Tests
             await wrapper.WaitForFinish();
             Assert.That(logic.TickInvoked, Is.EqualTo(tickInvoked));
         }
+
+        protected async Task RunTwoLogicsConcurrentlyScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var firstLogic = new TStartTickStop { TicksCount = 3 };
+                var secondLogic = new TStartTickStop { TicksCount = 6 };
+                Task firstStopped = observer.WaitForLogicStopped(firstLogic);
+                Task secondStopped = observer.WaitForLogicStopped(secondLogic);
+
+                Assert.That(driver.Start(firstLogic), Is.EqualTo(LogicStartResult.Success));
+                Assert.That(driver.Start(secondLogic), Is.EqualTo(LogicStartResult.Success));
+
+                await Task.WhenAll(firstStopped, secondStopped).WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(firstLogic);
+                AssertLogicCompleted(secondLogic);
+                Assert.That(observer.GetStopCount(firstLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(secondLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Is.Empty);
+            });
+        }
+
+        protected async Task OneLogicStopsWhileAnotherContinuesScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var shortLogic = new TStartTickStop { TicksCount = 2 };
+                var longLogic = new TStartTickStop { TicksCount = 1000 };
+                Task shortStopped = observer.WaitForLogicStopped(shortLogic);
+                Task longStopped = observer.WaitForLogicStopped(longLogic);
+
+                Assert.That(driver.Start(shortLogic), Is.EqualTo(LogicStartResult.Success));
+                Assert.That(driver.Start(longLogic), Is.EqualTo(LogicStartResult.Success));
+
+                await shortStopped.WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(shortLogic);
+                Assert.That(longLogic.StartInvoked, Is.True);
+                Assert.That(longLogic.StopInvoked, Is.False);
+                Assert.That(observer.GetStopCount(shortLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(longLogic), Is.EqualTo(0));
+
+                longLogic.StopRequested = true;
+
+                await longStopped.WaitAsync(WaitForStopTimeout);
+
+                Assert.That(longLogic.StopInvoked, Is.True);
+                Assert.That(longLogic.TickInvoked, Is.LessThan(longLogic.TicksCount));
+                Assert.That(observer.GetStopCount(longLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Is.Empty);
+            });
+        }
+
+        protected async Task StartNewLogicAfterAllLogicsStopScenario()
+        {
+            await RunWithWrapper(async wrapper =>
+            {
+                var driver = wrapper.Driver;
+                var observer = new LogicDriverTestObserver<TDriverCtl>(driver);
+                var firstLogic = new TStartTickStop { TicksCount = 2 };
+                var secondLogic = new TStartTickStop { TicksCount = 3 };
+                Task firstStopped = observer.WaitForLogicStopped(firstLogic);
+                Task secondStopped = observer.WaitForLogicStopped(secondLogic);
+
+                Assert.That(driver.Start(firstLogic), Is.EqualTo(LogicStartResult.Success));
+                Assert.That(driver.Start(secondLogic), Is.EqualTo(LogicStartResult.Success));
+
+                await Task.WhenAll(firstStopped, secondStopped).WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(firstLogic);
+                AssertLogicCompleted(secondLogic);
+
+                var thirdLogic = new TStartTickStop { TicksCount = 3 };
+                Task thirdStopped = observer.WaitForLogicStopped(thirdLogic);
+
+                Assert.That(driver.Start(thirdLogic), Is.EqualTo(LogicStartResult.Success));
+                await thirdStopped.WaitAsync(WaitForStopTimeout);
+
+                AssertLogicCompleted(thirdLogic);
+                Assert.That(observer.GetStopCount(firstLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(secondLogic), Is.EqualTo(1));
+                Assert.That(observer.GetStopCount(thirdLogic), Is.EqualTo(1));
+                Assert.That(observer.Errors, Is.Empty);
+            });
+        }
+
+        private static void AssertLogicCompleted(PeriodicLikeTestLogic<TDriverCtl> logic)
+        {
+            Assert.That(logic.StartInvoked, Is.True);
+            Assert.That(logic.StopInvoked, Is.True);
+            Assert.That(logic.TickInvoked, Is.EqualTo(logic.TicksCount));
+        }
     }
 }

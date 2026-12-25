@@ -8,6 +8,7 @@ namespace Operarius.Tests
         public bool CrashOnStart = false;
         public bool CrashOnTick = false;
         public bool CrashOnStop = false;
+        public volatile bool StopRequested = false;
 
         public bool StartInvoked = false;
         public int TickInvoked = 0;
@@ -35,7 +36,7 @@ namespace Operarius.Tests
             {
                 throw new Exception("Crash on tick");
             }
-            if (TickInvoked >= TicksCount)
+            if (StopRequested || TickInvoked >= TicksCount)
             {
                 driver.Stop();
             }
