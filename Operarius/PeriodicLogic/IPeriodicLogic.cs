@@ -36,6 +36,7 @@ namespace Operarius
             {
                 Constructed,
                 Started,
+                StartFailed,
                 Stopped
             }
 
@@ -61,42 +62,66 @@ namespace Operarius
 
             bool ILogic<IPeriodicLogicDriverCtl>.LogicStarted(IPeriodicLogicDriverCtl driver)
             {
-                bool res;
                 BeginCriticalSection(ref _flag);
+                try
                 {
                     CheckState(LogicState.Constructed);
-                    res = _logic.LogicStarted(driver);
-                    if (res)
+                    bool res;
+                    try
                     {
-                        SetState(LogicState.Started);
+                        res = _logic.LogicStarted(driver);
                     }
+                    catch
+                    {
+                        SetState(LogicState.StartFailed);
+                        throw;
+                    }
+
+                    SetState(res ? LogicState.Started : LogicState.StartFailed);
+                    return res;
                 }
-                EndCriticalSection(ref _flag);
-                return res;
+                finally
+                {
+                    EndCriticalSection(ref _flag);
+                }
             }
 
             void IPeriodicLogic.LogicTick(IPeriodicLogicDriverCtl driver)
             {
                 BeginCriticalSection(ref _flag);
+                try
                 {
                     CheckState(LogicState.Started);
                     _logic.LogicTick(driver);
                 }
-                EndCriticalSection(ref _flag);
+                finally
+                {
+                    EndCriticalSection(ref _flag);
+                }
             }
 
             void ILogic<IPeriodicLogicDriverCtl>.LogicStopped()
             {
                 BeginCriticalSection(ref _flag);
+                try
                 {
-                    if (State == LogicState.Stopped)
+                    var state = State;
+                    if (state == LogicState.Stopped)
                     {
-                        Fail();
+                        Fail("LogicStopped called more than once.");
                     }
+                    else if (state == LogicState.Constructed)
+                    {
+                        Fail("LogicStopped called before LogicStarted.");
+                    }
+
                     SetState(LogicState.Stopped);
                     _logic.LogicStopped();
                 }
-                EndCriticalSection(ref _flag);
+                finally
+                {
+                    EndCriticalSection(ref _flag);
+                }
             }
         }
     }
