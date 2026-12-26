@@ -9,6 +9,7 @@ namespace Operarius
     {
         private ILogic<TLogicDriverCtl>? _logic;
         private volatile bool _intentionToStop;
+        private int _inTick;
         
         protected DateTime _currentTime = DateTime.MinValue;
         protected DateTime _prevTickTime = DateTime.MinValue;
@@ -30,39 +31,19 @@ namespace Operarius
         {
             if (Interlocked.CompareExchange(ref _logic, logic, null) == null)
             {
+                _intentionToStop = false;
                 try
                 {
-                    if (!InvokeStart(_logic))
+                    if (!InvokeStart(logic))
                     {
-                        try
-                        {
-                            _logic.LogicStopped();
-                        }
-                        catch (Exception ex2)
-                        {
-                            ReportError(ex2);
-                        }
-                        ReportLogicStopped(_logic);
-
-                        Volatile.Write(ref _logic, null);
+                        StopLogic(logic);
                         return LogicStartResult.FailedToStart;
                     }
                 }
                 catch (Exception ex)
                 {
                     ReportError(ex);
-                    
-                    try
-                    {
-                        logic.LogicStopped();
-                    }
-                    catch (Exception ex2)
-                    {
-                        ReportError(ex2);
-                    }
-                    ReportLogicStopped(logic);
-                    
-                    Volatile.Write(ref _logic, null);
+                    StopLogic(logic);
                     return LogicStartResult.FailedToStart;
                 }
 
@@ -89,56 +70,44 @@ namespace Operarius
         public bool Tick(DateTime now)
         {
             _currentTime = now;
-            return DoTick();
-        }
+            if (Interlocked.CompareExchange(ref _inTick, 1, 0) != 0)
+            {
+                return Volatile.Read(ref _logic) != null;
+            }
 
+            try
+            {
+                return DoTick();
+            }
+            finally
+            {
+                Volatile.Write(ref _inTick, 0);
+            }
+        }
+        
         protected bool DoTick()
         {
             var logic = Volatile.Read(ref _logic);
             if (logic != null)
             {
-                if (!_intentionToStop)
+                if (!_intentionToStop && _currentTime >= _nextTickTime)
                 {
-                    if (_currentTime >= _nextTickTime)
+                    _prevTickTime = _currentTime;
+                    try
                     {
-                        _prevTickTime = _currentTime;
-                        try
-                        {
-                            InvokeTick(logic);
-                        }
-                        catch (Exception e)
-                        {
-                            ReportError(e);
-                            try
-                            {
-                                logic.LogicStopped();
-                            }
-                            catch (Exception ex2)
-                            {
-                                ReportError(ex2);
-                            }
-                            ReportLogicStopped(logic);
-                            
-                            Volatile.Write(ref _logic, null);
-                            return false;
-                        }
+                        InvokeTick(logic);
+                    }
+                    catch (Exception e)
+                    {
+                        ReportError(e);
+                        StopLogic(logic);
+                        return false;
                     }
                 }
 
                 if (_intentionToStop)
                 {
-                    try
-                    {
-                        logic.LogicStopped();
-                    }
-                    catch (Exception ex)
-                    {
-                        ReportError(ex);
-                    }
-                    ReportLogicStopped(logic);
-
-                    _intentionToStop = false;
-                    Volatile.Write(ref _logic, null);
+                    StopLogic(logic);
                     return false;
                 }
                 
@@ -156,7 +125,36 @@ namespace Operarius
         public void StopNow()
         {
             _intentionToStop = true;
-            DoTick();
+            if (Interlocked.CompareExchange(ref _inTick, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                DoTick();
+            }
+            finally
+            {
+                Volatile.Write(ref _inTick, 0);
+            }
+        }
+
+        private void StopLogic(ILogic<TLogicDriverCtl> logic)
+        {
+            Interlocked.Exchange(ref _logic, null);
+            _intentionToStop = false;
+
+            try
+            {
+                logic.LogicStopped();
+            }
+            catch (Exception ex)
+            {
+                ReportError(ex);
+            }
+
+            ReportLogicStopped(logic);
         }
         
         private void ReportLogicStopped(ILogic<TLogicDriverCtl> logic)

@@ -14,6 +14,8 @@ namespace Operarius
 
         protected override bool InvokeStart(ILogic<ISemiPeriodicLogicDriverCtl> logic)
         {
+            _prevTickTime = _currentTime;
+            _nextTickTime = _currentTime;
             return logic.LogicStarted(this);
         }
 
