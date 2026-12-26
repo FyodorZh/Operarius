@@ -22,6 +22,11 @@ namespace Operarius
 
         public  ThreadBasedSemiPeriodicLogicDriver(IDateTimeProvider timeProvider, bool finishOnComplete)
         {
+            if (timeProvider == null)
+            {
+                throw new ArgumentNullException(nameof(timeProvider));
+            }
+
             _timeProvider = timeProvider;
             _finishOnComplete = finishOnComplete;
             _driver.ErrorStream += e => ErrorStream?.Invoke(e);
