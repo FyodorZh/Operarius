@@ -11,8 +11,9 @@ namespace Operarius
         private readonly bool _finishOnComplete;
         
         private AutoResetEvent? _resetEvent;
-        private bool _intentionToDestroy;
+        private volatile bool _intentionToDestroy;
         private readonly TaskCompletionSource<int> _waitForFinishTcs = new();
+        private static readonly TimeSpan MaxWait = TimeSpan.FromMilliseconds(int.MaxValue - 1);
 
         private readonly object _locker = new();
         
@@ -27,7 +28,30 @@ namespace Operarius
             _driver.LogicStopped += logic => LogicStopped?.Invoke(logic);
             var thread = new Thread(Work, 256 * 1024);
             _resetEvent = new AutoResetEvent(false);
+            _driver.ImmediateTickRequested += OnImmediateTickRequested;
             thread.Start();
+        }
+
+        private void OnImmediateTickRequested()
+        {
+            lock (_locker)
+            {
+                _resetEvent?.Set();
+            }
+        }
+
+        private void WaitForDelay(TimeSpan delay)
+        {
+            var remaining = delay;
+            while (remaining > TimeSpan.Zero)
+            {
+                var wait = remaining > MaxWait ? MaxWait : remaining;
+                if (_resetEvent!.WaitOne(wait))
+                {
+                    return;
+                }
+                remaining -= wait;
+            }
         }
 
         private void Work()
@@ -57,7 +81,7 @@ namespace Operarius
                         var dt = _driver.NextTickTime - now;
                         if (dt > TimeSpan.Zero)
                         {
-                            Thread.Sleep(dt);
+                            WaitForDelay(dt);
                         }
 
                         if (_intentionToDestroy)

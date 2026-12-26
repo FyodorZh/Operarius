@@ -22,6 +22,7 @@ namespace Operarius
         private readonly List<TManualLogicDriver> _processedDrivers = new();
 
         private readonly TaskCompletionSource<int> _waitForFinishTcs = new();
+        private volatile ISemiPeriodicLogicDriverCtl? _driverCtl;
         
         private volatile State _state = State.Constructed;
 
@@ -57,6 +58,10 @@ namespace Operarius
             if (res == LogicStartResult.Success)
             {
                 _driversToAdd.Put(manualDriver);
+                if (_driverCtl is ITickRescheduleSource rescheduleSource)
+                {
+                    rescheduleSource.RequestImmediateTick();
+                }
                 return LogicStartResult.Success;
             }
 
@@ -72,6 +77,7 @@ namespace Operarius
 
         TimeSpan ISemiPeriodicLogic.LogicTick(ISemiPeriodicLogicDriverCtl driver)
         {
+            _driverCtl = driver;
             var now = driver.CurrentTime;
             
             while (_driversToAdd.TryPop(out var d))

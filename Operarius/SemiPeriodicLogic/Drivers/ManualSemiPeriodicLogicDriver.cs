@@ -2,8 +2,10 @@ using System;
 
 namespace Operarius
 {
-    public class ManualSemiPeriodicLogicDriver : PeriodicLikeLogicManualDriver<ISemiPeriodicLogicDriverCtl>, ISemiPeriodicLogicDriverCtl
+    public class ManualSemiPeriodicLogicDriver : PeriodicLikeLogicManualDriver<ISemiPeriodicLogicDriverCtl>, ISemiPeriodicLogicDriverCtl, ITickRescheduleSource
     {
+        internal event Action? ImmediateTickRequested;
+
         public ManualSemiPeriodicLogicDriver()
         {
             var time = DateTime.MinValue.AddSeconds(1);
@@ -32,6 +34,16 @@ namespace Operarius
                 throw new InvalidOperationException("The returned delay must be non-negative.");
             }
             _nextTickTime = _prevTickTime + delay;
+        }
+
+        void ITickRescheduleSource.RequestImmediateTick()
+        {
+            if (_nextTickTime > _currentTime)
+            {
+                _nextTickTime = _currentTime;
+            }
+
+            ImmediateTickRequested?.Invoke();
         }
     }
 }
