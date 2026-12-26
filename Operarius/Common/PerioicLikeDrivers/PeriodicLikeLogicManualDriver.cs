@@ -138,12 +138,13 @@ namespace Operarius
                     ReportLogicStopped(logic);
 
                     _intentionToStop = false;
-                    Volatile.Write(ref logic, null);
+                    Volatile.Write(ref _logic, null);
                     return false;
                 }
                 
                 return true;
             }
+            _intentionToStop = false;
             return false;
         }
 
