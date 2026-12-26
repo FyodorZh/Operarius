@@ -13,8 +13,18 @@ namespace Operarius.Tests
         {
             return RunWithWrapper(wrapper => ManualDriverScenarios.StopNowDetachesLogicAndAllowsRestart(
                 (ManualLogicDriverWrapper<IPeriodicLogicDriverCtl>)wrapper,
+                () => new PeriodicTestLogic { TicksCount = 1000 },
                 () => new PeriodicTestLogic { TicksCount = 2 },
                 WaitForStopTimeout));
+        }
+
+        [Test]
+        public void StopNow_OnIdleDriver_DoesNotAffectNextLogic()
+        {
+            ManualDriverScenarios.StopNowOnIdleDriverDoesNotAffectNextStart(
+                new ManualPeriodicLogicDriver(TimeSpan.FromMilliseconds(10)),
+                new PeriodicTestLogic { TicksCount = 2 },
+                DateTime.MinValue.AddDays(1));
         }
 
         [Test]

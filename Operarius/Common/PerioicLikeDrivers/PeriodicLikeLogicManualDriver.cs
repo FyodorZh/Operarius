@@ -144,6 +144,7 @@ namespace Operarius
                 
                 return true;
             }
+            _intentionToStop = false;
             return false;
         }
 

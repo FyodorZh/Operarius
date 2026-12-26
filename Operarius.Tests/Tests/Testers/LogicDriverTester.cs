@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Operarius.Tests
 {
     public abstract class LogicDriverTester<TStartTickStop, TDriverCtl>
@@ -390,10 +392,10 @@ namespace Operarius.Tests
 
         protected static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
         {
-            DateTime deadline = DateTime.UtcNow + timeout;
+            Stopwatch stopwatch = Stopwatch.StartNew();
             while (!condition())
             {
-                if (DateTime.UtcNow > deadline)
+                if (stopwatch.Elapsed > timeout)
                 {
                     Assert.Fail("Condition was not met within the timeout.");
                 }

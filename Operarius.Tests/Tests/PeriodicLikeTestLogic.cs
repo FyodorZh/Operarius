@@ -10,9 +10,23 @@ namespace Operarius.Tests
         public bool CrashOnStop = false;
         public volatile bool StopRequested = false;
 
-        public bool StartInvoked = false;
-        public int TickInvoked = 0;
-        public bool StopInvoked = false;
+        private volatile bool _startInvoked;
+        private volatile bool _stopInvoked;
+        private int _tickInvoked;
+
+        public bool StartInvoked
+        {
+            get => _startInvoked;
+            private set => _startInvoked = value;
+        }
+
+        public int TickInvoked => Volatile.Read(ref _tickInvoked);
+
+        public bool StopInvoked
+        {
+            get => _stopInvoked;
+            private set => _stopInvoked = value;
+        }
         
         
         public virtual bool LogicStarted(TLogicDriverCtl driver)
@@ -31,12 +45,12 @@ namespace Operarius.Tests
 
         public void LogicTick(TLogicDriverCtl driver)
         {
-            TickInvoked += 1;
+            int tickInvoked = Interlocked.Increment(ref _tickInvoked);
             if (CrashOnTick)
             {
                 throw new Exception("Crash on tick");
             }
-            if (StopRequested || TickInvoked >= TicksCount)
+            if (StopRequested || tickInvoked >= TicksCount)
             {
                 driver.Stop();
             }
