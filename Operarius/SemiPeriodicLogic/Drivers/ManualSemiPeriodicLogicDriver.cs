@@ -12,6 +12,11 @@ namespace Operarius
             _nextTickTime = time;
         }
 
+        protected override bool IsLogicSupported(ILogic<ISemiPeriodicLogicDriverCtl> logic)
+        {
+            return logic is ISemiPeriodicLogic;
+        }
+
         protected override bool InvokeStart(ILogic<ISemiPeriodicLogicDriverCtl> logic)
         {
             _prevTickTime = _currentTime;

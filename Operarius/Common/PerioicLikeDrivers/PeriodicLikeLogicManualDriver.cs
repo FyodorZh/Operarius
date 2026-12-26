@@ -26,9 +26,19 @@ namespace Operarius
         
         protected abstract bool InvokeStart(ILogic<TLogicDriverCtl> logic);
         protected abstract void InvokeTick(ILogic<TLogicDriverCtl> logic);
+
+        protected virtual bool IsLogicSupported(ILogic<TLogicDriverCtl> logic)
+        {
+            return true;
+        }
         
         public LogicStartResult Start(ILogic<TLogicDriverCtl> logic)
         {
+            if (!IsLogicSupported(logic))
+            {
+                return LogicStartResult.FailedToStart;
+            }
+
             if (Interlocked.CompareExchange(ref _logic, logic, null) == null)
             {
                 _intentionToStop = false;

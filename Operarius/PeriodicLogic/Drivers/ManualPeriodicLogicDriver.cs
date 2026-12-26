@@ -16,6 +16,11 @@ namespace Operarius
             _nextTickTime = _currentTime;
         }
 
+        protected override bool IsLogicSupported(ILogic<IPeriodicLogicDriverCtl> logic)
+        {
+            return logic is IPeriodicLogic;
+        }
+
         protected override bool InvokeStart(ILogic<IPeriodicLogicDriverCtl> logic)
         {
             return logic.LogicStarted(this);
