@@ -15,6 +15,11 @@ namespace Operarius
 
         public SingleJobLogicDriver(ILogicDriver<TLogicDriverCtl> coreDriver)
         {
+            if (coreDriver == null)
+            {
+                throw new ArgumentNullException(nameof(coreDriver));
+            }
+
             _coreDriver = coreDriver;
             _coreDriver.LogicStopped += OnLogicStopped;
             _coreDriver.ErrorStream += OnError;
