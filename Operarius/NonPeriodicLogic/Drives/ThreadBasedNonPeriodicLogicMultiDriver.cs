@@ -12,108 +12,188 @@ namespace Operarius
         private readonly IDateTimeProvider _timeProvider;
         private readonly AutoResetEvent _resetEvent;
 
-        private readonly ConcurrentUnorderedCollectionValve<NonPeriodicLogicDriverCtl> _logicsToAdd;
-        private readonly IConcurrentUnorderedCollection<NonPeriodicLogicDriverCtl> _logicsToInvoke = 
-            new SystemConcurrentUnorderedCollection<NonPeriodicLogicDriverCtl>();
-        private readonly IConcurrentUnorderedCollection<NonPeriodicLogicDriverCtl> _logicsToStop =
-            new SystemConcurrentUnorderedCollection<NonPeriodicLogicDriverCtl>();
-        
+        private readonly ConcurrentQueueValve<NonPeriodicLogicDriverCtl> _logicsToAdd;
+        private readonly ConcurrentQueueValve<NonPeriodicLogicDriverCtl> _logicsToInvoke;
+        private readonly ConcurrentQueueValve<NonPeriodicLogicDriverCtl> _logicsToStop;
 
         private readonly HashSet<NonPeriodicLogicDriverCtl> _logics = new();
-        
+
         private readonly TaskCompletionSource<int> _finishTcs = new ();
 
         private readonly Action<ILogic<INonPeriodicLogicDriverCtl>> _logicStoppedReport;
         private readonly Action<Exception> _errorReport;
-        
+
+        private readonly object _lifecycleLock = new();
+        private int _activeStarts;
+
         private int _intentionToDestroy;
-        
-        
+
         public event Action<ILogic<INonPeriodicLogicDriverCtl>>? LogicStopped;
         public event Action<Exception>? ErrorStream;
 
         public ThreadBasedNonPeriodicLogicMultiDriver(IDateTimeProvider timeProvider)
         {
             _timeProvider = timeProvider;
-            var thread = new Thread(Work, 256 * 1024);
-            _resetEvent = new AutoResetEvent(false);
-            thread.Start();
-            
             _errorReport = ReportError;
             _logicStoppedReport = ReportLogicStopped;
-            
-            _logicsToAdd = new ConcurrentUnorderedCollectionValve<NonPeriodicLogicDriverCtl>(
-                new SystemConcurrentUnorderedCollection<NonPeriodicLogicDriverCtl>(), d =>
-                {
-                    d.StopRightNow();
-                }, _errorReport);
+
+            _logicsToAdd = new ConcurrentQueueValve<NonPeriodicLogicDriverCtl>(
+                new SystemConcurrentQueue<NonPeriodicLogicDriverCtl>(),
+                d => d.StopRightNow(),
+                _errorReport);
+            _logicsToInvoke = new ConcurrentQueueValve<NonPeriodicLogicDriverCtl>(
+                new SystemConcurrentQueue<NonPeriodicLogicDriverCtl>(),
+                _ => { },
+                _errorReport);
+            _logicsToStop = new ConcurrentQueueValve<NonPeriodicLogicDriverCtl>(
+                new SystemConcurrentQueue<NonPeriodicLogicDriverCtl>(),
+                _ => { },
+                _errorReport);
+
+            _resetEvent = new AutoResetEvent(false);
+            var thread = new Thread(Work, 256 * 1024);
+            thread.Start();
         }
-        
+
         private void Work()
         {
             while (true)
             {
                 _resetEvent.WaitOne();
-                
-                if (Volatile.Read(ref _intentionToDestroy) == 1)
-                {
-                    _logicsToAdd.CloseValve();
-                    foreach (var logic in _logics)
-                    {
-                        logic.StopRightNow();
-                    }
-                    _logics.Clear();
-                    break;
-                }
 
-                while (_logicsToAdd.TryPop(out var logicToAdd))
+                bool finish = false;
+                while (true)
                 {
-                    _logics.Add(logicToAdd);
-                }
-                
-                while (_logicsToInvoke.TryPop(out var logicToInvoke))
-                {
+                    if (Volatile.Read(ref _intentionToDestroy) == 1)
+                    {
+                        finish = true;
+                        break;
+                    }
+
+                    DrainAdds();
+                    DrainStops();
+
+                    if (Volatile.Read(ref _intentionToDestroy) == 1)
+                    {
+                        finish = true;
+                        break;
+                    }
+
+                    if (!_logicsToInvoke.TryPop(out var logicToInvoke))
+                    {
+                        break;
+                    }
+
                     logicToInvoke.Tick();
                 }
 
-                while (_logicsToStop.TryPop(out var logicToInvoke))
+                if (finish)
                 {
-                    _logics.Remove(logicToInvoke);
-                    logicToInvoke.StopRightNow();
+                    FinishWork();
+                    break;
                 }
             }
-            _finishTcs.SetResult(0);
+
+            _finishTcs.TrySetResult(0);
         }
-        
+
+        private void DrainAdds()
+        {
+            while (_logicsToAdd.TryPop(out var logicToAdd))
+            {
+                _logics.Add(logicToAdd);
+            }
+        }
+
+        private void DrainStops()
+        {
+            while (_logicsToStop.TryPop(out var logicToStop))
+            {
+                _logics.Remove(logicToStop);
+                logicToStop.StopRightNow();
+            }
+        }
+
+        private void FinishWork()
+        {
+            _logicsToAdd.CloseValve();
+            _logicsToStop.CloseValve();
+            _logicsToInvoke.CloseValve();
+
+            foreach (var logic in _logics)
+            {
+                logic.StopRightNow();
+            }
+            _logics.Clear();
+
+            lock (_lifecycleLock)
+            {
+                while (_activeStarts > 0)
+                {
+                    Monitor.Wait(_lifecycleLock);
+                }
+            }
+        }
+
         LogicStartResult ILogicRunner<INonPeriodicLogicDriverCtl>.Start(ILogic<INonPeriodicLogicDriverCtl> logic)
         {
-            if (Volatile.Read(ref _intentionToDestroy) == 0)
+            lock (_lifecycleLock)
             {
-                if (logic is not INonPeriodicLogic nonPeriodicLogic)
+                if (Volatile.Read(ref _intentionToDestroy) != 0)
+                {
+                    return LogicStartResult.DriverIsNotActive;
+                }
+
+                if (logic is not INonPeriodicLogic)
                 {
                     return LogicStartResult.FailedToStart;
                 }
-                
-                NonPeriodicLogicDriverCtl driver = new NonPeriodicLogicDriverCtl(this);
+
+                _activeStarts++;
+            }
+
+            try
+            {
+                var nonPeriodicLogic = (INonPeriodicLogic)logic;
+                var driver = new NonPeriodicLogicDriverCtl(this);
                 var res = driver.Start(nonPeriodicLogic);
                 if (res == LogicStartResult.Success)
                 {
-                    if (_logicsToAdd.EnqueueEx(driver) == ValveEnqueueResult.Ok)
+                    bool activated =
+                        _logicsToAdd.EnqueueEx(driver) == ValveEnqueueResult.Ok &&
+                        driver.Activate();
+
+                    if (activated)
                     {
                         _resetEvent.Set();
                         return LogicStartResult.Success;
                     }
 
+                    driver.StopRightNow();
                     return LogicStartResult.DriverIsNotActive;
                 }
+
                 return res;
             }
-            return LogicStartResult.DriverIsNotActive;
+            finally
+            {
+                lock (_lifecycleLock)
+                {
+                    _activeStarts--;
+                    if (_activeStarts == 0)
+                    {
+                        Monitor.PulseAll(_lifecycleLock);
+                    }
+                }
+            }
         }
 
         Task ILogicDriver<INonPeriodicLogicDriverCtl>.Finish()
         {
-            Volatile.Write(ref _intentionToDestroy, 1);
+            lock (_lifecycleLock)
+            {
+                Volatile.Write(ref _intentionToDestroy, 1);
+            }
             _resetEvent.Set();
             return ((ILogicDriver<INonPeriodicLogicDriverCtl>)this).WaitForFinish();
         }
@@ -122,7 +202,24 @@ namespace Operarius
         {
             return _finishTcs.Task;
         }
-        
+
+        private void EnqueueInvocation(NonPeriodicLogicDriverCtl logic)
+        {
+            _logicsToInvoke.Put(logic);
+            _resetEvent.Set();
+        }
+
+        private void EnqueueStop(NonPeriodicLogicDriverCtl logic)
+        {
+            _logicsToStop.Put(logic);
+            _resetEvent.Set();
+        }
+
+        private void RemoveLogic(NonPeriodicLogicDriverCtl logic)
+        {
+            _logics.Remove(logic);
+        }
+
         private void ReportLogicStopped(ILogic<INonPeriodicLogicDriverCtl> logic)
         {
             try
@@ -134,7 +231,7 @@ namespace Operarius
                 // ignored
             }
         }
-        
+
         private void ReportError(Exception exception)
         {
             try
@@ -146,15 +243,23 @@ namespace Operarius
                 // ignored
             }
         }
-        
+
+        private enum LogicDriverState
+        {
+            Starting,
+            Running,
+            Stopped
+        }
+
         private class NonPeriodicLogicDriverCtl : INonPeriodicLogicDriverCtl
         {
             private readonly ThreadBasedNonPeriodicLogicMultiDriver _owner;
+            private readonly object _gate = new();
 
             private INonPeriodicLogic? _logic;
-
-            private int _stopRequested;
-            private int _invocationRequested;
+            private LogicDriverState _state = LogicDriverState.Starting;
+            private bool _stopRequested;
+            private bool _invocationRequested;
 
             public NonPeriodicLogicDriverCtl(ThreadBasedNonPeriodicLogicMultiDriver owner)
             {
@@ -168,61 +273,97 @@ namespace Operarius
                 {
                     if (!logic.LogicStarted(this))
                     {
-                        try
-                        {
-                            logic.LogicStopped();
-                        }
-                        catch (Exception ex2)
-                        {
-                            _owner._errorReport(ex2);
-                        }
-                        _owner._logicStoppedReport(logic);
-
-                        Volatile.Write(ref _logic, null);
+                        StopRightNow();
                         return LogicStartResult.FailedToStart;
                     }
                 }
                 catch (Exception ex)
                 {
                     _owner._errorReport(ex);
-                    
-                    try
-                    {
-                        logic.LogicStopped();
-                    }
-                    catch (Exception ex2)
-                    {
-                        _owner._errorReport(ex2);
-                    }
-                    _owner._logicStoppedReport(logic);
-                    
-                    Volatile.Write(ref _logic, null);
+                    StopRightNow();
                     return LogicStartResult.FailedToStart;
                 }
 
                 return LogicStartResult.Success;
             }
 
+            public bool Activate()
+            {
+                bool queueStop = false;
+                bool queueInvoke = false;
+
+                lock (_gate)
+                {
+                    if (_state != LogicDriverState.Starting)
+                    {
+                        return false;
+                    }
+
+                    _state = LogicDriverState.Running;
+                    if (_stopRequested)
+                    {
+                        queueStop = true;
+                    }
+                    else if (_invocationRequested)
+                    {
+                        queueInvoke = true;
+                    }
+                }
+
+                if (queueStop)
+                {
+                    _owner.EnqueueStop(this);
+                }
+                else if (queueInvoke)
+                {
+                    _owner.EnqueueInvocation(this);
+                }
+
+                return true;
+            }
+
             public void Tick()
             {
-                var logic = Volatile.Read(ref _logic);
-                if (logic != null)
+                lock (_gate)
                 {
-                    try
+                    if (_state != LogicDriverState.Running || _stopRequested)
                     {
-                        Volatile.Write(ref _invocationRequested, 0);
-                        logic.LogicTick(this);
+                        return;
                     }
-                    catch (Exception ex)
-                    { 
-                        _owner._errorReport(ex);
-                        StopRightNow();
-                    }
+
+                    _invocationRequested = false;
+                }
+
+                var logic = Volatile.Read(ref _logic);
+                if (logic == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    logic.LogicTick(this);
+                }
+                catch (Exception ex)
+                {
+                    _owner._errorReport(ex);
+                    _owner.RemoveLogic(this);
+                    StopRightNow();
                 }
             }
 
             public void StopRightNow()
             {
+                lock (_gate)
+                {
+                    if (_state == LogicDriverState.Stopped)
+                    {
+                        return;
+                    }
+
+                    _state = LogicDriverState.Stopped;
+                }
+
                 var logic = Interlocked.Exchange(ref _logic, null);
                 if (logic != null)
                 {
@@ -231,7 +372,7 @@ namespace Operarius
                         logic.LogicStopped();
                     }
                     catch (Exception ex)
-                    { 
+                    {
                         _owner._errorReport(ex);
                     }
                     _owner._logicStoppedReport(logic);
@@ -242,19 +383,43 @@ namespace Operarius
 
             void ILogicDriverCtl.Stop()
             {
-                if (Interlocked.CompareExchange(ref _stopRequested, 1, 0) == 0)
+                bool queueStop = false;
+
+                lock (_gate)
                 {
-                    _owner._logicsToStop.Put(this);
-                    _owner._resetEvent.Set();
+                    if (_state == LogicDriverState.Stopped || _stopRequested)
+                    {
+                        return;
+                    }
+
+                    _stopRequested = true;
+                    queueStop = _state == LogicDriverState.Running;
+                }
+
+                if (queueStop)
+                {
+                    _owner.EnqueueStop(this);
                 }
             }
 
             void INonPeriodicLogicDriverCtl.RequestInvocation()
             {
-                if (Interlocked.CompareExchange(ref _invocationRequested, 1, 0) == 0)
+                bool queueInvoke = false;
+
+                lock (_gate)
                 {
-                    _owner._logicsToInvoke.Put(this);
-                    _owner._resetEvent.Set();
+                    if (_state == LogicDriverState.Stopped || _stopRequested || _invocationRequested)
+                    {
+                        return;
+                    }
+
+                    _invocationRequested = true;
+                    queueInvoke = _state == LogicDriverState.Running;
+                }
+
+                if (queueInvoke)
+                {
+                    _owner.EnqueueInvocation(this);
                 }
             }
         }
