@@ -47,14 +47,28 @@ namespace Operarius
 
         private void OnLogicStopped(ILogic<TLogicDriverCtl> logic)
         {
-            Finish().ContinueWith(task =>
+            try
             {
-                if (task.Exception != null)
-                {
-                    OnError(task.Exception);
-                }
-            });
-            LogicStopped?.Invoke(logic);
+                Finish().ContinueWith(
+                    task =>
+                    {
+                        if (task.Exception != null)
+                        {
+                            OnError(task.Exception);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+            catch (Exception ex)
+            {
+                OnError(ex);
+            }
+            finally
+            {
+                LogicStopped?.Invoke(logic);
+            }
         }
         
         private void OnError(Exception exception)
